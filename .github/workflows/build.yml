@@ -1,0 +1,32 @@
+name: Build iPhone app
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play test games
+        run: |
+          cc -O2 -w tests/play.c Core/BlockFitCore.c -lm -o /tmp/play && /tmp/play
+          cc -O2 -w tests/link.c Core/BlockFitCore.c Core/BlockFitLink.c -lm -o /tmp/link && /tmp/link
+      - name: Draw the window
+        run: |
+          swiftc -O -import-objc-header Core/Bridge.h App/HintDrawing.swift tools/main.swift -o /tmp/preview
+          mkdir -p out && /tmp/preview out
+      - name: Build
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project BlockFit.xcodeproj -scheme BlockFit -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Pack
+        run: |
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/BlockFit.app Payload/
+          test -d Payload/BlockFit.app/PlugIns/BlockFitReader.appex
+          zip -qry out/BlockFit.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: BlockFit, path: out, if-no-files-found: error }

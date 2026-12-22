@@ -29,7 +29,10 @@ struct MainView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Block Fit").font(.largeTitle.bold())
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Block Fit").font(.largeTitle.bold())
+                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "").foregroundColor(.secondary)
+                }
                 Preview(screen: window.screen)
                     .aspectRatio(CGFloat(HintDrawing.width) / CGFloat(HintDrawing.height), contentMode: .fit)
 

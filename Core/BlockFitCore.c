@@ -76,7 +76,7 @@ static int isPiecePx(const Pic *P, int x, int y) {
     return fabsf(p[0] - k * gBg[0]) + fabsf(p[1] - k * gBg[1]) + fabsf(p[2] - k * gBg[2]) > 20;
 }
 // a drawn curtain: deep purple. Purple blocks are much paler.
-static int isCurtain(const uint8_t *p) { return p[2] > 115 && p[1] < 75 && p[0] > 45 && p[0] < 115 && p[2] - p[0] > 55 && p[0] > p[1] + 8; }
+static int isCurtain(const uint8_t *p) { return p[2] > 115 && p[2] < 215 && p[1] < 75 && p[0] > 45 && p[0] < 115 && p[2] - p[0] > 55 && p[0] > p[1] + 8; }
 
 // The board has a dark frame, and its left and right sides are dark all the way down whatever is on the board.
 // Find those two long dark lines, about one board width apart.
@@ -168,7 +168,9 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
     gBB = gBg[0] * gBg[0] + gBg[1] * gBg[1] + gBg[2] * gBg[2]; if (gBB < 1) gBB = 1;
     uint8_t *skip = flag, *on = flag + H;
     for (int y = sy; y < ey; y++) { int n = 0; for (int x = 0; x < W; x += 2) n += isPiecePx(&P, x, y); skip[y] = n > W / 2 * .45f; }
-    for (int x = 0; x < W; x++) for (int y = sy; y < ey && !on[x]; y++) if (!skip[y] && isPiecePx(&P, x, y)) on[x] = 1;
+    // screen recordings are blurry, so a column or row only counts with a solid stretch of piece in it, not stray specks
+    float cs = cw * .39f; int solid = (int)(cs * .5f); if (solid < 1) solid = 1;
+    for (int x = 0; x < W; x++) for (int y = sy, run = 0; y < ey && !on[x]; y++) { run = !skip[y] && isPiecePx(&P, x, y) ? run + 1 : 0; if (run >= solid) on[x] = 1; }
     int cl[64][2], nc = 0;
     for (int x = 0, s = -1; x <= W; x++) {
         int o = x < W && on[x];
@@ -179,11 +181,10 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
             s = -1;
         }
     }
-    float cs = cw * .39f;
     for (int i = 0; i < nc && out->n < 3; i++) {
         int c0 = cl[i][0], c1 = cl[i][1], w = c1 - c0, ya = H, yb = 0;
         if (w <= cw * .2f || w >= cs * 5.8f) continue;
-        for (int y = sy; y < ey; y++) if (!skip[y]) for (int x = c0; x < c1; x++) if (isPiecePx(&P, x, y)) { if (y < ya) ya = y; if (y > yb) yb = y; break; }
+        for (int y = sy; y < ey; y++) if (!skip[y]) for (int x = c0, run = 0; x < c1; x++) { run = isPiecePx(&P, x, y) ? run + 1 : 0; if (run >= solid) { if (y < ya) ya = y; if (y > yb) yb = y; break; } }
         int h = yb - ya + 1, kx = clampi(rnd(w / cs), 1, 5), ky = clampi(rnd(h / cs), 1, 5);
         BFPiece p; memset(&p, 0, sizeof p); int any = 0;
         int dd = (int)((float)w / kx * .2f); if (dd < 1) dd = 1;

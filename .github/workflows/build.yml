@@ -2,7 +2,7 @@ name: Build iPhone app
 on:
   push: { branches: [main] }
   workflow_dispatch:
-permissions: { contents: read }
+permissions: { contents: write }   # only to save the finished app in the 'download' branch
 jobs:
   build:
     # GitHub sometimes runs out of one kind of Mac, so ask for two kinds and use whichever finishes
@@ -32,3 +32,8 @@ jobs:
           zip -qry out/BlockFit.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: 'BlockFit-${{ matrix.mac }}', path: out, if-no-files-found: error }
+      - name: Save in the download branch
+        run: |
+          cd out && git init -q -b download && git add . 
+          git -c user.name="GitHub Actions" -c user.email="actions@github.com" commit -qm "Block Fit, built from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" download

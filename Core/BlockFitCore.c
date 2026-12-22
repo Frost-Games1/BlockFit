@@ -98,7 +98,7 @@ static int findFrame(const Pic *P, float *x0, float *y0, float *x1, float *y1) {
     *x0 = first; *x1 = last + 1; *y0 = ya; *y1 = yb; return 1;
 }
 // the floating window has a lime edge, so we can tell when it sits on top of the board or pieces
-static int isMarker(const uint8_t *p) { return abs(p[0] - 190) < 28 && p[1] > 225 && p[2] < 45; }
+static int isMarker(const uint8_t *p) { return p[0] > 165 && p[0] < 225 && p[1] > 225 && p[2] < 105; }
 
 void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
     Pic P = { rgba, W, H };
@@ -137,16 +137,19 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
         }
         if (!isEmpty) { out->rows[k >> 3] |= 1 << (k & 7); for (int c = 0; c < 3; c++) out->rgb[k][c] = (uint8_t)cell[k][c]; }
     }
-    // curtains: mostly deep purple, plus whatever hangs in front of them (the counter)
-    for (int r = 0; r < 8; r++) {
-        int lo = 8, hi = -1, many = 0;
-        for (int k = 0; k < 8; k++) {
-            int n = 0, t = 0;
-            for (int j = 2; j < 15; j++) for (int i = 2; i < 15; i++) { t++; n += isCurtain(px(&P, rnd(x0 + (k + i / 16.f) * cw), rnd(y0 + (r + j / 16.f) * ch))); }
-            if (n > t * .55f) { many++; if (lo > k) lo = k; hi = k; }
-        }
-        if (many < 2) continue;
-        for (int k = lo; k <= hi; k++) { out->walls[r] |= 1 << k; out->rows[r] |= 1 << k; }
+    // curtains: squares that are mostly deep purple, plus the ones next to them where the counter
+    // or chain hides part of the purple. Anything with no purple in it is not behind a curtain.
+    float purple[64];
+    for (int k = 0; k < 64; k++) {
+        int n = 0, t = 0;
+        for (int j = 2; j < 15; j++) for (int i = 2; i < 15; i++) { t++; n += isCurtain(px(&P, rnd(x0 + ((k & 7) + i / 16.f) * cw), rnd(y0 + ((k >> 3) + j / 16.f) * ch))); }
+        purple[k] = (float)n / t;
+    }
+    for (int k = 0; k < 64; k++) {
+        int x = k & 7, y = k >> 3, wall = purple[k] > .55f;
+        if (!wall && purple[k] > .12f)
+            wall = (x && purple[k - 1] > .55f) || (x < 7 && purple[k + 1] > .55f) || (y && purple[k - 8] > .55f) || (y < 7 && purple[k + 8] > .55f);
+        if (wall) { out->walls[y] |= 1 << x; out->rows[y] |= 1 << x; }
     }
     int sy = rnd(y1 + ch * .55f), ey = rnd(y1 + (y1 - y0) * .33f);
     if (ey > H) ey = H; if (sy >= ey) goto done;

@@ -69,7 +69,8 @@ enum HintDrawing {
     }
 
     private static func game(_ hint: Hint, _ g: CGContext) {
-        let left: CGFloat = 32, top: CGFloat = 32, side: CGFloat = 516, s = side / 8
+        // kept well inside the edges, because iPhone rounds the corners of the window
+        let left: CGFloat = 52, top: CGFloat = 50, side: CGFloat = 480, s = side / 8
         g.setFillColor(grey(0.04)); g.fill(CGRect(x: left - 4, y: top - 4, width: side + 8, height: side + 8))
         let moving = hint.kind == .move
         for k in 0..<64 {
@@ -82,7 +83,7 @@ enum HintDrawing {
             else { g.setFillColor(grey(0.17)); g.fill(r.insetBy(dx: 2, dy: 2)) }
         }
         guard moving else {
-            text("No piece fits", 64, CGRect(x: 580, y: 250, width: 590, height: 80), g)
+            text("No piece fits", 64, CGRect(x: 565, y: 250, width: 585, height: 80), g)
             return
         }
         let p = hint.piece
@@ -92,8 +93,8 @@ enum HintDrawing {
             block(box, col, g, dim: false)
             g.setStrokeColor(grey(1)); g.setLineWidth(8); g.stroke(box.insetBy(dx: 6, dy: 6))
         } }
-        let mid = CGFloat(580 + 1168) / 2
-        text(["Left", "Middle", "Right"][min(2, p.slot)] + " piece", 76, CGRect(x: 580, y: 44, width: 588, height: 90), g)
+        let mid = CGFloat(565 + 1150) / 2
+        text(["Left", "Middle", "Right"][min(2, p.slot)] + " piece", 76, CGRect(x: 565, y: 54, width: 585, height: 90), g)
         let room: CGFloat = 270, size = min(64, room / CGFloat(max(p.w, p.h)))
         let x0 = mid - CGFloat(p.w) * size / 2, y0 = 290 - CGFloat(p.h) * size / 2
         for r in 0..<p.h { for c in 0..<p.w {
@@ -102,7 +103,7 @@ enum HintDrawing {
             }
         } }
         let note = hint.lines == 0 ? "No clear yet" : "Clears \(hint.lines) line" + (hint.lines == 1 ? "" : "s")
-        text(note, 52, CGRect(x: 580, y: 460, width: 588, height: 70), g, color: hint.lines == 0 ? grey(0.65) : grey(1))
+        text(note, 52, CGRect(x: 565, y: 450, width: 585, height: 70), g, color: hint.lines == 0 ? grey(0.65) : grey(1))
     }
 
     private static func block(_ r: CGRect, _ c: [CGFloat], _ g: CGContext, dim: Bool) {

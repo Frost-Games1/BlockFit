@@ -5,7 +5,9 @@ on:
 permissions: { contents: read }
 jobs:
   build:
-    runs-on: macos-latest
+    # GitHub sometimes runs out of one kind of Mac, so ask for two kinds and use whichever finishes
+    strategy: { fail-fast: false, matrix: { mac: [macos-15-intel, macos-15] } }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -29,4 +31,4 @@ jobs:
           test -d Payload/BlockFit.app/PlugIns/BlockFitReader.appex
           zip -qry out/BlockFit.ipa Payload
       - uses: actions/upload-artifact@v4
-        with: { name: BlockFit, path: out, if-no-files-found: error }
+        with: { name: 'BlockFit-${{ matrix.mac }}', path: out, if-no-files-found: error }

@@ -19,4 +19,6 @@ h.piece = .init(w: 3, h: 3, slot: 2, cells: [green, nil, nil, green, nil, nil, g
 save(h, "window-move")
 h.lines = 2; h.piece = .init(w: 2, h: 1, slot: 1, cells: [green, green]); h.x = 2; h.y = 2
 save(h, "window-clear")
+for k in 0..<16 { h.walls[k] = true; h.walls[48 + k] = true }
+save(h, "window-curtain")
 save(Hint(kind: .covered), "window-covered"); save(Hint(), "window-waiting"); save(Hint(kind: .noBoard), "window-looking")

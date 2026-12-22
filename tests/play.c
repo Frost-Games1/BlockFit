@@ -11,6 +11,8 @@ int main(void) {
     srand(7); int games = 300, moves = 0, wrong = 0, noisy = 0, rounds = 0;
     for (int g = 0; g < games; g++) {
         BFTracker t; bf_tracker_init(&t); BFReading r; memset(&r, 0, sizeof r); r.magic = BF_MAGIC; r.status = BF_OK;
+        if (g % 3 == 1) for (int i = 0; i < 2; i++) r.walls[i] = r.rows[i] = 255;      // curtain over the top
+        if (g % 6 == 1) for (int i = 6; i < 8; i++) r.walls[i] = r.rows[i] = 255;      // and the bottom
         for (int rd = 0; rd < 40; rd++) {
             r.n = 3; for (int i = 0; i < 3; i++) r.pieces[i] = mk(i);
             feed(&t, r, 3); rounds++;
@@ -27,7 +29,7 @@ int main(void) {
                 int bx = m.x, by = m.y;
                 if (rand() % 5 == 0) for (int q = 0; q < 50; q++) { int x = rand() % (9 - p.w), y = rand() % (9 - p.h), ok = 1; for (int i = 0; i < p.h; i++) if (r.rows[y + i] & p.m[i] << x) ok = 0; if (ok) { bx = x; by = y; break; } }
                 for (int i = 0; i < p.h; i++) d.rows[by + i] |= p.m[i] << bx;
-                int R = 0, C = 255; for (int i = 0; i < 8; i++) { if (d.rows[i] == 255) R |= 1 << i; C &= d.rows[i]; }
+                int R = 0, C = 255; for (int i = 0; i < 8; i++) { if (d.rows[i] == 255 && !d.walls[i]) R |= 1 << i; C &= d.rows[i] & ~d.walls[i]; }
                 if (R | C) { feed(&t, d, 1); for (int i = 0; i < 8; i++) d.rows[i] = R >> i & 1 ? 0 : d.rows[i] & ~C; }
                 r = d; moves++; if (!r.n) { feed(&t, r, 2); break; }
                 feed(&t, r, 6);

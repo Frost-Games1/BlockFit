@@ -75,6 +75,28 @@ static int isPiecePx(const Pic *P, int x, int y) {
     if (k < .62f || k > 1.07f) return 1;
     return fabsf(p[0] - k * gBg[0]) + fabsf(p[1] - k * gBg[1]) + fabsf(p[2] - k * gBg[2]) > 20;
 }
+// a drawn curtain: deep purple. Purple blocks are much paler.
+static int isCurtain(const uint8_t *p) { return p[2] > 115 && p[1] < 75 && p[0] > 45 && p[0] < 115 && p[2] - p[0] > 55 && p[0] > p[1] + 8; }
+
+// The board has a dark frame, and its left and right sides are dark all the way down whatever is on the board.
+// Find those two long dark lines, about one board width apart.
+static int findFrame(const Pic *P, float *x0, float *y0, float *x1, float *y1) {
+    int W = P->W, H = P->H, first = -1, last = -1, ya = H, yb = 0;
+    for (int x = 0; x < W; x++) {
+        if (x > W * .12f && x < W * .88f) continue;
+        int s = -1, l = -1, b0 = 0, b1 = 0;
+        for (int y = 0; y <= H; y++) {
+            int on = y < H && darkPx(px(P, x, y));
+            if (on) { if (s < 0) s = y; l = y; }
+            else if (s >= 0 && (y == H || y - l > 2)) { if (l + 1 - s > b1 - b0) { b0 = s; b1 = l + 1; } s = -1; }
+        }
+        if (b1 - b0 < W * .82f || b1 - b0 > W * 1.03f) continue;
+        if (first < 0) first = x;
+        last = x; if (b0 < ya) ya = b0; if (b1 > yb) yb = b1;
+    }
+    if (first < 0 || last + 1 - first < W * .85f || abs((yb - ya) - (last + 1 - first)) > W * .06f) return 0;
+    *x0 = first; *x1 = last + 1; *y0 = ya; *y1 = yb; return 1;
+}
 // the floating window has a lime edge, so we can tell when it sits on top of the board or pieces
 static int isMarker(const uint8_t *p) { return abs(p[0] - 190) < 28 && p[1] > 225 && p[2] < 45; }
 
@@ -83,11 +105,13 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
     memset(out, 0, sizeof *out); out->magic = BF_MAGIC; out->status = BF_NO_BOARD;
     float *v = malloc(sizeof(float) * (W > H ? W : H)); uint8_t *flag = calloc(W + H, 1);
     if (!v || !flag) { free(v); free(flag); return; }
-    int a, b;
+    int a, b; float x0, x1, y0, y1; int framed = findFrame(&P, &x0, &y0, &x1, &y1);
+    if (!framed) {      // no clear frame: go by where the empty squares are
     for (int y = 0; y < H; y++) { int n = 0; for (int x = 0; x < W; x++) n += darkPx(px(&P, x, y)); v[y] = (float)n / W; }
-    longestRun(v, H, .08f, &a, &b); float y0 = a, y1 = b;
+    longestRun(v, H, .08f, &a, &b); y0 = a; y1 = b;
     for (int x = 0; x < W; x++) { int n = 0; for (int y = a; y < b; y++) n += darkPx(px(&P, x, y)); v[x] = (float)n / (b - a > 0 ? b - a : 1); }
-    longestRun(v, W, .08f, &a, &b); float x0 = a, x1 = b;
+    longestRun(v, W, .08f, &a, &b); x0 = a; x1 = b;
+    }
     if (x1 - x0 < W * .5f || y1 - y0 < W * .4f) goto done;
     {
         float size = x1 - x0, yc = (y0 + y1) / 2, inset = size * .009f;
@@ -102,8 +126,9 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
         float de = dist3(cell[k], ref);
         if (isDark(cell[k]) && de < best) { best = de; E = k; }
     }
-    if (E < 0) goto done;
-    float empty[3] = { cell[E][0], cell[E][1], cell[E][2] };
+    if (E < 0 && !framed) goto done;
+    float empty[3] = { ref[0], ref[1], ref[2] };
+    if (E >= 0) memcpy(empty, cell[E], sizeof empty);
     for (int k = 0; k < 64; k++) {
         int isEmpty = dist3(cell[k], empty) < 24;
         if (isEmpty) {   // same colour as an empty cell, but with a lit top edge: still a block
@@ -111,6 +136,17 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
             if (q[0] + q[1] + q[2] > cell[k][0] + cell[k][1] + cell[k][2] + 60) isEmpty = 0;
         }
         if (!isEmpty) { out->rows[k >> 3] |= 1 << (k & 7); for (int c = 0; c < 3; c++) out->rgb[k][c] = (uint8_t)cell[k][c]; }
+    }
+    // curtains: mostly deep purple, plus whatever hangs in front of them (the counter)
+    for (int r = 0; r < 8; r++) {
+        int lo = 8, hi = -1, many = 0;
+        for (int k = 0; k < 8; k++) {
+            int n = 0, t = 0;
+            for (int j = 2; j < 15; j++) for (int i = 2; i < 15; i++) { t++; n += isCurtain(px(&P, rnd(x0 + (k + i / 16.f) * cw), rnd(y0 + (r + j / 16.f) * ch))); }
+            if (n > t * .55f) { many++; if (lo > k) lo = k; hi = k; }
+        }
+        if (many < 2) continue;
+        for (int k = lo; k <= hi; k++) { out->walls[r] |= 1 << k; out->rows[r] |= 1 << k; }
     }
     int sy = rnd(y1 + ch * .55f), ey = rnd(y1 + (y1 - y0) * .33f);
     if (ey > H) ey = H; if (sy >= ey) goto done;
@@ -168,10 +204,10 @@ done:
 
 // ---------- solver ----------
 #define PC(v) __builtin_popcount(v)
-static int place(const uint8_t *b, const BFPiece *p, int x, int y, uint8_t *n, uint8_t *rows, uint8_t *cols) {
+static int place(const uint8_t *b, const uint8_t *wall, const BFPiece *p, int x, int y, uint8_t *n, uint8_t *rows, uint8_t *cols) {
     for (int i = 0; i < p->h; i++) if (b[y + i] & (p->m[i] << x)) return -1;
     memcpy(n, b, 8); for (int i = 0; i < p->h; i++) n[y + i] |= p->m[i] << x;
-    int R = 0, C = 255; for (int i = 0; i < 8; i++) { if (n[i] == 255) R |= 1 << i; C &= n[i]; }
+    int R = 0, C = 255; for (int i = 0; i < 8; i++) { if (n[i] == 255 && !wall[i]) R |= 1 << i; C &= n[i] & ~wall[i]; }
     if (R | C) for (int i = 0; i < 8; i++) n[i] = (R >> i & 1) ? 0 : n[i] & ~C;
     *rows = R; *cols = C; return PC(R) + PC(C);
 }
@@ -189,7 +225,7 @@ static int evalB(const uint8_t *r) {
     }
     return (64 - filled) * 3 - holes * 30 - t * 4 + (f3 ? 0 : -90) + (f2 ? 0 : -200) + (h5 ? 0 : -35) + (v5 ? 0 : -35);
 }
-typedef struct { const BFPiece *p; int n; BFMove cur[3], best[3]; int bestN; long bestS; } Search;
+typedef struct { const BFPiece *p; const uint8_t *wall; int n; BFMove cur[3], best[3]; int bestN; long bestS; } Search;
 static void dfs(Search *s, const uint8_t *b, int used, int k, long acc, int streak) {
     int any = 0;
     if (k < s->n) for (int i = 0; i < s->n; i++) {
@@ -198,7 +234,7 @@ static void dfs(Search *s, const uint8_t *b, int used, int k, long acc, int stre
         for (int j = 0; j < i; j++) if (!(used >> j & 1) && p->h == s->p[j].h && !memcmp(p->m, s->p[j].m, 5)) same = 1;
         if (same) continue;
         for (int y = 0; y <= 8 - p->h; y++) for (int x = 0; x <= 8 - p->w; x++) {
-            uint8_t n[8], R, C; int l = place(b, p, x, y, n, &R, &C); if (l < 0) continue;
+            uint8_t n[8], R, C; int l = place(b, s->wall, p, x, y, n, &R, &C); if (l < 0) continue;
             any = 1; s->cur[k] = (BFMove){ i, x, y, l, R, C };
             dfs(s, n, used | 1 << i, k + 1, acc + (l ? 100 * l + 40 * l * (l - 1) + (streak ? 50 : 0) : 0), l > 0);
         }
@@ -208,8 +244,8 @@ static void dfs(Search *s, const uint8_t *b, int used, int k, long acc, int stre
         if (v > s->bestS) { s->bestS = v; s->bestN = k; memcpy(s->best, s->cur, sizeof s->best); }
     }
 }
-int bf_solve(const uint8_t rows[8], const BFPiece *pieces, int n, BFMove out[3]) {
-    Search s = { .p = pieces, .n = n, .bestN = 0, .bestS = -(1L << 30) };
+int bf_solve(const uint8_t rows[8], const uint8_t walls[8], const BFPiece *pieces, int n, BFMove out[3]) {
+    Search s = { .p = pieces, .wall = walls, .n = n, .bestN = 0, .bestS = -(1L << 30) };
     dfs(&s, rows, 0, 0, 0, 0);
     memcpy(out, s.best, sizeof(BFMove) * 3);
     return s.bestN;
@@ -218,7 +254,7 @@ int bf_solve(const uint8_t rows[8], const BFPiece *pieces, int n, BFMove out[3])
 // ---------- following the game ----------
 static int samePiece(const BFPiece *a, const BFPiece *b) { return a->slot == b->slot && a->h == b->h && !memcmp(a->m, b->m, 5); }
 static int samePos(const BFReading *a, const BFReading *b) {
-    if (a->n != b->n || memcmp(a->rows, b->rows, 8)) return 0;
+    if (a->n != b->n || memcmp(a->rows, b->rows, 8) || memcmp(a->walls, b->walls, 8)) return 0;
     for (int i = 0; i < a->n; i++) if (!samePiece(&a->pieces[i], &b->pieces[i])) return 0;
     return 1;
 }
@@ -252,14 +288,14 @@ int bf_track(BFTracker *t, const BFReading *r) {
         need = 5;                                                               // could be hovering: be patient
         if (t->hasMove && gone == t->move.piece) {
             uint8_t n[8], R, C;
-            if (place(t->cur.rows, &t->cur.pieces[gone], t->move.x, t->move.y, n, &R, &C) >= 0 && !memcmp(n, r->rows, 8)) need = 2;
+            if (place(t->cur.rows, t->cur.walls, &t->cur.pieces[gone], t->move.x, t->move.y, n, &R, &C) >= 0 && !memcmp(n, r->rows, 8)) need = 2;
         }
     }
     if (t->candTicks && samePos(&t->cand, r)) t->candTicks++; else { t->cand = *r; t->candTicks = 1; }
     if (t->candTicks < need) return 0;
     BFMove mv[3];
     t->cur = *r; t->candTicks = 0; t->shown = BF_OK;
-    t->hasMove = bf_solve(r->rows, r->pieces, r->n, mv) > 0;
+    t->hasMove = bf_solve(r->rows, r->walls, r->pieces, r->n, mv) > 0;
     if (t->hasMove) t->move = mv[0];
     return 1;
 }

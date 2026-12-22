@@ -9,6 +9,7 @@ struct Hint: Equatable {
 
     var kind: Kind = .waiting
     var board: [[CGFloat]?] = Array(repeating: nil, count: 64)
+    var walls = [Bool](repeating: false, count: 64)      // squares behind a curtain
     var piece = Piece()
     var x = 0, y = 0, lines = 0, rowsCleared = 0, colsCleared = 0
 
@@ -23,7 +24,8 @@ struct Hint: Equatable {
         default: kind = .noBoard
         }
         guard kind == .move || kind == .stuck else { return }
-        let rows = bytes(t.cur.rows), rgb = bytes(t.cur.rgb)
+        let rows = bytes(t.cur.rows), rgb = bytes(t.cur.rgb), wall = bytes(t.cur.walls)
+        for k in 0..<64 { walls[k] = wall[k >> 3] >> UInt8(k & 7) & 1 == 1 }
         for k in 0..<64 where rows[k >> 3] >> UInt8(k & 7) & 1 == 1 { board[k] = color(rgb, k * 3) }
         guard kind == .move else { return }
         let all = [t.cur.pieces.0, t.cur.pieces.1, t.cur.pieces.2], p = all[min(2, Int(t.move.piece))]
@@ -72,7 +74,11 @@ enum HintDrawing {
         let moving = hint.kind == .move
         for k in 0..<64 {
             let r = CGRect(x: left + CGFloat(k & 7) * s, y: top + CGFloat(k >> 3) * s, width: s, height: s)
-            if let c = hint.board[k] { block(r, c, g, dim: moving) }
+            if hint.walls[k] {
+                g.setFillColor(cg([0.29, 0.17, 0.5])); g.fill(r)
+                g.setFillColor(cg([0.22, 0.12, 0.4]))
+                for f in 0..<3 { g.fill(CGRect(x: r.minX + CGFloat(f) * s / 3, y: r.minY, width: s / 9, height: s)) }
+            } else if let c = hint.board[k] { block(r, c, g, dim: moving) }
             else { g.setFillColor(grey(0.17)); g.fill(r.insetBy(dx: 2, dy: 2)) }
         }
         guard moving else {

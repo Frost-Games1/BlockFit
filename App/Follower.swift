@@ -55,7 +55,7 @@ final class Follower: ObservableObject {
         if source == nil { listen() }
         guard reading, Date().timeIntervalSince(lastHeard) > 3 else { return }
         setReading(false)
-        var r = BFReading(); r.magic = 0x42464C32; r.status = UInt8(BF_STOPPED)
+        var r = BFReading(); r.magic = 0x42464C33; r.status = UInt8(BF_STOPPED)
         follow(&r)
     }
 

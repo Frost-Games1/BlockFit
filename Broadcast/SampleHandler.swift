@@ -30,7 +30,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastFinished() {
         queue.sync {
             timer?.cancel(); timer = nil
-            var r = BFReading(); r.magic = 0x42464C32; r.status = UInt8(BF_STOPPED)
+            var r = BFReading(); r.magic = 0x42464C33; r.status = UInt8(BF_STOPPED)
             bf_link_send(socket, &r)
             if socket >= 0 { close(socket); socket = -1 }
         }
@@ -46,7 +46,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func read(_ pb: CVPixelBuffer) -> BFReading {
-        var r = BFReading(); r.magic = 0x42464C32; r.status = UInt8(BF_NO_BOARD)
+        var r = BFReading(); r.magic = 0x42464C33; r.status = UInt8(BF_NO_BOARD)
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
         guard h > w else { return r }                       // sideways: not this game
         let W = Int(BF_WIDTH), H = h * W / w

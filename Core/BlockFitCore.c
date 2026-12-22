@@ -81,7 +81,8 @@ static int isCurtain(const uint8_t *p) { return p[2] > 115 && p[2] < 215 && p[1]
 // The board has a dark frame, and its left and right sides are dark all the way down whatever is on the board.
 // Find those two long dark lines, about one board width apart.
 static int findFrame(const Pic *P, float *x0, float *y0, float *x1, float *y1) {
-    int W = P->W, H = P->H, first = -1, last = -1, ya = H, yb = 0;
+    int W = P->W, H = P->H, first = -1, last = -1, ya = 0, yb = 0, best = 1 << 30;
+    struct { int a, b; } *run = calloc(W, sizeof *run); if (!run) return 0;
     for (int x = 0; x < W; x++) {
         if (x > W * .12f && x < W * .88f) continue;
         int s = -1, l = -1, b0 = 0, b1 = 0;
@@ -92,8 +93,15 @@ static int findFrame(const Pic *P, float *x0, float *y0, float *x1, float *y1) {
         }
         if (b1 - b0 < W * .82f || b1 - b0 > W * 1.03f) continue;
         if (first < 0) first = x;
-        last = x; if (b0 < ya) ya = b0; if (b1 > yb) yb = b1;
+        last = x; run[x].a = b0; run[x].b = b1;
     }
+    // the board is square: trust the side line that is just as long as the board is wide.
+    // Badges and glows touching a corner make a line too long or too short.
+    for (int x = 0; x < W && first >= 0; x++) if (run[x].b) {
+        int off = abs((run[x].b - run[x].a) - (last + 1 - first));
+        if (off < best) { best = off; ya = run[x].a; yb = run[x].b; }
+    }
+    free(run);
     if (first < 0 || last + 1 - first < W * .85f || abs((yb - ya) - (last + 1 - first)) > W * .06f) return 0;
     *x0 = first; *x1 = last + 1; *y0 = ya; *y1 = yb; return 1;
 }

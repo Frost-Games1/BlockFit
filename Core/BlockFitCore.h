@@ -35,7 +35,8 @@ typedef struct {
     BFReading cur;        // the position the hint is for
     BFReading cand;       // a new position we are not sure about yet
     int candTicks, badTicks;
-    BFMove move;
+    BFMove plan[3];       // what to do with the pieces, in order
+    int planned;          // how many of them fit
     int hasMove;          // 1 = show the move, 0 = nothing fits / nothing read yet
     int shown;            // what the window should say: BF_OK, BF_NO_BOARD, BF_COVERED, BF_STOPPED
 } BFTracker;

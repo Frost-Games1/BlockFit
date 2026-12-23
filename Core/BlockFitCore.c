@@ -72,7 +72,7 @@ static float gBg[3], gBB;   // tray background, set per picture (one reader thre
 static int isPiecePx(const Pic *P, int x, int y) {
     const uint8_t *p = px(P, x, y);
     float k = (p[0] * gBg[0] + p[1] * gBg[1] + p[2] * gBg[2]) / gBB;
-    if (k < .62f || k > 1.07f) return 1;
+    if (k < .62f || k > 1.15f) return 1;
     return fabsf(p[0] - k * gBg[0]) + fabsf(p[1] - k * gBg[1]) + fabsf(p[2] - k * gBg[2]) > 20;
 }
 // a drawn curtain: deep purple. Purple blocks are much paler.
@@ -237,7 +237,18 @@ static int evalB(const uint8_t *r) {
     }
     return (64 - filled) * 3 - holes * 30 - t * 4 + (f3 ? 0 : -90) + (f2 ? 0 : -200) + (h5 ? 0 : -35) + (v5 ? 0 : -35);
 }
-typedef struct { const BFPiece *p; const uint8_t *wall; int n; BFMove cur[3], best[3]; int bestN; long bestS; } Search;
+// the best few ways to play this round, kept so they can be compared on what might come next
+#define KEEP 10        // boards to compare
+#define DEALS 6        // made-up rounds to try on each
+#define STUCK 1000     // cost of each made-up piece that would not fit
+typedef struct { long s; uint8_t b[8]; BFMove m[3]; } Final;
+typedef struct { const BFPiece *p; const uint8_t *wall; int n; BFMove cur[3], best[3]; int bestN; long bestS; Final top[KEEP]; int nTop; } Search;
+
+// every shape the game hands out
+static const uint8_t SHAPES[][5] = { {1},{3},{1,1},{7},{1,1,1},{15},{1,1,1,1},{31},{1,1,1,1,1},{3,3},{7,7},{3,3,3},{7,7,7},
+    {1,3},{2,3},{3,1},{3,2},{1,1,7},{4,4,7},{7,1,1},{7,4,4},{1,1,3},{2,2,3},{3,1,1},{3,2,2},{7,1},{7,4},{1,7},{4,7},
+    {3,6},{6,3},{1,3,2},{2,3,1},{7,2},{2,7},{1,3,1},{2,3,2} };
+#define NSHAPES (int)(sizeof SHAPES / sizeof *SHAPES)
 static void dfs(Search *s, const uint8_t *b, int used, int k, long acc, int streak) {
     int any = 0;
     if (k < s->n) for (int i = 0; i < s->n; i++) {
@@ -253,12 +264,43 @@ static void dfs(Search *s, const uint8_t *b, int used, int k, long acc, int stre
     }
     if (!any) {
         long v = acc + evalB(b) - 100000L * (s->n - k);
+        if (k == s->n) {
+            int i = s->nTop < KEEP ? s->nTop : v > s->top[KEEP - 1].s ? KEEP - 1 : -1, dup = 0;
+            for (int j = 0; j < s->nTop && i >= 0 && !dup; j++) dup = s->top[j].s == v && !memcmp(s->top[j].b, b, 8);
+            if (i >= 0 && !dup) {
+                if (s->nTop < KEEP) s->nTop++;
+                for (; i > 0 && s->top[i - 1].s < v; i--) s->top[i] = s->top[i - 1];
+                s->top[i].s = v; memcpy(s->top[i].b, b, 8); memcpy(s->top[i].m, s->cur, sizeof s->cur);
+            }
+        }
         if (v > s->bestS) { s->bestS = v; s->bestN = k; memcpy(s->best, s->cur, sizeof s->best); }
     }
 }
+static uint32_t nextRandom(uint32_t *r) { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; return *r; }
+static BFPiece shape(int i) {
+    BFPiece p; memset(&p, 0, sizeof p); memcpy(p.m, SHAPES[i], 5);
+    int a = 0; for (int j = 0; j < 5; j++) if (p.m[j]) { p.h = j + 1; a |= p.m[j]; }
+    while (a >> p.w) p.w++;
+    return p;
+}
 int bf_solve(const uint8_t rows[8], const uint8_t walls[8], const BFPiece *pieces, int n, BFMove out[3]) {
-    Search s = { .p = pieces, .wall = walls, .n = n, .bestN = 0, .bestS = -(1L << 30) };
+    Search s = { .p = pieces, .wall = walls, .n = n, .bestS = -(1L << 30) };
     dfs(&s, rows, 0, 0, 0, 0);
+    if (s.nTop > 1) {
+        // Look past this round: deal the same made-up next pieces to each of the best boards,
+        // play them, and pick the board that copes best on average.
+        int tries = s.nTop; long sum[KEEP] = { 0 }; uint32_t seed = 2463534242u;
+        for (int d = 0; d < DEALS; d++) {
+            BFPiece q[3]; for (int i = 0; i < 3; i++) q[i] = shape(nextRandom(&seed) % NSHAPES);
+            for (int i = 0; i < tries; i++) {
+                Search f = { .p = q, .wall = walls, .n = 3, .bestS = -(1L << 30) };
+                dfs(&f, s.top[i].b, 0, 0, 0, 0);
+                sum[i] += f.bestN == 3 ? f.bestS : -(long)STUCK * (3 - f.bestN);
+            }
+        }
+        long best = -(1L << 40);
+        for (int i = 0; i < tries; i++) { long v = s.top[i].s * DEALS + sum[i]; if (v > best) { best = v; memcpy(s.best, s.top[i].m, sizeof s.best); } }
+    }
     memcpy(out, s.best, sizeof(BFMove) * 3);
     return s.bestN;
 }
@@ -294,20 +336,22 @@ int bf_track(BFTracker *t, const BFReading *r) {
     if (back) { t->shown = BF_OK; t->candTicks = 0; return 1; }
     if (t->cur.magic == BF_MAGIC && samePos(&t->cur, r)) { t->candTicks = 0; return 0; }
     if (r->n == 0) { t->candTicks = 0; return 0; }              // between rounds
-    int need = 3, gone = t->cur.magic == BF_MAGIC ? oneGone(&t->cur, r) : -1;
+    int need = 3, onPlan = 0, gone = t->cur.magic == BF_MAGIC ? oneGone(&t->cur, r) : -1;
     if (gone >= 0) {
         if (!memcmp(r->rows, t->cur.rows, 8)) { t->candTicks = 0; return 0; }   // the piece is in your finger
         need = 5;                                                               // could be hovering: be patient
-        if (t->hasMove && gone == t->move.piece) {
+        if (t->hasMove && gone == t->plan[0].piece) {
             uint8_t n[8], R, C;
-            if (place(t->cur.rows, t->cur.walls, &t->cur.pieces[gone], t->move.x, t->move.y, n, &R, &C) >= 0 && !memcmp(n, r->rows, 8)) need = 2;
+            if (place(t->cur.rows, t->cur.walls, &t->cur.pieces[gone], t->plan[0].x, t->plan[0].y, n, &R, &C) >= 0 && !memcmp(n, r->rows, 8)) { need = 2; onPlan = 1; }
         }
     }
     if (t->candTicks && samePos(&t->cand, r)) t->candTicks++; else { t->cand = *r; t->candTicks = 1; }
     if (t->candTicks < need) return 0;
-    BFMove mv[3];
     t->cur = *r; t->candTicks = 0; t->shown = BF_OK;
-    t->hasMove = bf_solve(r->rows, r->walls, r->pieces, r->n, mv) > 0;
-    if (t->hasMove) t->move = mv[0];
+    if (onPlan && t->planned > 1) {        // you did what it said: carry on with the same plan
+        for (int i = 1; i < t->planned; i++) { t->plan[i - 1] = t->plan[i]; if (t->plan[i - 1].piece > gone) t->plan[i - 1].piece--; }
+        t->planned--;
+    } else t->planned = bf_solve(r->rows, r->walls, r->pieces, r->n, t->plan);
+    t->hasMove = t->planned > 0;
     return 1;
 }

@@ -3,6 +3,7 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: write }   # only to save the finished app in the 'download' branch
+concurrency: { group: build, cancel-in-progress: true }
 jobs:
   build:
     # GitHub sometimes runs out of one kind of Mac, so ask for two kinds and use whichever finishes
@@ -13,11 +14,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Play test games
         run: |
-          cc -O2 -w tests/play.c Core/BlockFitCore.c -lm -o /tmp/play && /tmp/play
+          cc -O3 -w tests/play.c Core/BlockFitCore.c -lm -o /tmp/play && /tmp/play
           cc -O2 -w tests/link.c Core/BlockFitCore.c Core/BlockFitLink.c -lm -o /tmp/link && /tmp/link
       - name: Draw the window
         run: |
-          swiftc -O -import-objc-header Core/Bridge.h App/HintDrawing.swift tools/main.swift -o /tmp/preview
+          cc -O2 -w -c Core/BlockFitCore.c -o /tmp/core.o
+          swiftc -O -import-objc-header Core/Bridge.h App/HintDrawing.swift tools/main.swift /tmp/core.o -o /tmp/preview
           mkdir -p out && /tmp/preview out
       - name: Build
         run: |

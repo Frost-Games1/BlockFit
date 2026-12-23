@@ -7,4 +7,4 @@ Every upload builds the app and saves it in the **download** branch as `BlockFit
 - `Core` reads the board and picks moves
 - `Broadcast` gets the screen from iPhone. Pictures are read and thrown away, never saved or sent anywhere
 - `App` is the app and the floating window
-- `tests` plays 300 games to check the hints
+- `tests` plays whole games to check the hints

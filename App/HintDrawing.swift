@@ -6,12 +6,16 @@ import Foundation
 struct Hint: Equatable {
     enum Kind: Equatable { case waiting, noBoard, covered, stuck, move }
     struct Piece: Equatable { var w = 0, h = 0, slot = 0; var cells: [[CGFloat]?] = [] }   // h rows of w cells
+    /// One move of the plan, on the board as it will look by then.
+    struct Step: Equatable {
+        var board: [[CGFloat]?] = Array(repeating: nil, count: 64)
+        var piece = Piece()
+        var x = 0, y = 0, lines = 0
+    }
 
     var kind: Kind = .waiting
-    var board: [[CGFloat]?] = Array(repeating: nil, count: 64)
     var walls = [Bool](repeating: false, count: 64)      // squares behind a curtain
-    var piece = Piece()
-    var x = 0, y = 0, lines = 0, rowsCleared = 0, colsCleared = 0
+    var steps = [Step()]                                 // the first one is the move to make now
 
     init() {}
     init(kind: Kind) { self.kind = kind }
@@ -25,17 +29,29 @@ struct Hint: Equatable {
         }
         guard kind == .move || kind == .stuck else { return }
         let rows = bytes(t.cur.rows), rgb = bytes(t.cur.rgb), wall = bytes(t.cur.walls)
-        for k in 0..<64 { walls[k] = wall[k >> 3] >> UInt8(k & 7) & 1 == 1 }
-        for k in 0..<64 where rows[k >> 3] >> UInt8(k & 7) & 1 == 1 { board[k] = color(rgb, k * 3) }
+        var board = steps[0].board
+        for k in 0..<64 {
+            walls[k] = wall[k >> 3] >> UInt8(k & 7) & 1 == 1
+            if rows[k >> 3] >> UInt8(k & 7) & 1 == 1 { board[k] = color(rgb, k * 3) }
+        }
+        steps[0].board = board
         guard kind == .move else { return }
-        let all = [t.cur.pieces.0, t.cur.pieces.1, t.cur.pieces.2], p = all[min(2, Int(t.move.piece))]
-        piece.w = Int(p.w); piece.h = Int(p.h); piece.slot = Int(p.slot)
-        let m = bytes(p.m), prgb = bytes(p.rgb)
-        for r in 0..<piece.h { for c in 0..<piece.w {
-            piece.cells.append(m[r] >> UInt8(c) & 1 == 1 ? color(prgb, (r * 5 + c) * 3) : nil)
-        } }
-        x = Int(t.move.x); y = Int(t.move.y); lines = Int(t.move.lines)
-        rowsCleared = Int(t.move.rowsCleared); colsCleared = Int(t.move.colsCleared)
+        let pieces = [t.cur.pieces.0, t.cur.pieces.1, t.cur.pieces.2], plan = [t.plan.0, t.plan.1, t.plan.2]
+        steps = plan.prefix(Int(t.planned)).map { m in
+            let p = pieces[min(2, Int(m.piece))], bits = bytes(p.m), prgb = bytes(p.rgb)
+            var s = Step()
+            s.board = board
+            s.piece.w = Int(p.w); s.piece.h = Int(p.h); s.piece.slot = Int(p.slot)
+            s.x = Int(m.x); s.y = Int(m.y); s.lines = Int(m.lines)
+            for r in 0..<s.piece.h { for c in 0..<s.piece.w {
+                let cell = bits[r] >> UInt8(c) & 1 == 1 ? color(prgb, (r * 5 + c) * 3) : nil
+                s.piece.cells.append(cell)
+                let k = (s.y + r) * 8 + s.x + c
+                if let cell, k < 64 { board[k] = cell }
+            } }
+            for k in 0..<64 where !walls[k] && (m.rowsCleared >> UInt8(k >> 3) & 1 == 1 || m.colsCleared >> UInt8(k & 7) & 1 == 1) { board[k] = nil }
+            return s
+        }
     }
 }
 
@@ -68,42 +84,70 @@ enum HintDrawing {
         }
     }
 
+    private static let slots = ["Left", "Middle", "Right"]
+
     private static func game(_ hint: Hint, _ g: CGContext) {
-        // kept well inside the edges, because iPhone rounds the corners of the window
-        let left: CGFloat = 52, top: CGFloat = 50, side: CGFloat = 480, s = side / 8
-        g.setFillColor(grey(0.04)); g.fill(CGRect(x: left - 4, y: top - 4, width: side + 8, height: side + 8))
+        guard let now = hint.steps.first else { return }
         let moving = hint.kind == .move
-        for k in 0..<64 {
-            let r = CGRect(x: left + CGFloat(k & 7) * s, y: top + CGFloat(k >> 3) * s, width: s, height: s)
-            if hint.walls[k] {
-                g.setFillColor(cg([0.29, 0.17, 0.5])); g.fill(r)
-                g.setFillColor(cg([0.22, 0.12, 0.4]))
-                for f in 0..<3 { g.fill(CGRect(x: r.minX + CGFloat(f) * s / 3, y: r.minY, width: s / 9, height: s)) }
-            } else if let c = hint.board[k] { block(r, c, g, dim: moving) }
-            else { g.setFillColor(grey(0.17)); g.fill(r.insetBy(dx: 2, dy: 2)) }
-        }
+        // kept well inside the edges, because iPhone rounds the corners of the window
+        board(hint, now, CGRect(x: 52, y: 50, width: 480, height: 480), g, moving: moving)
         guard moving else {
             text("No piece fits", 64, CGRect(x: 565, y: 250, width: 585, height: 80), g)
             return
         }
-        let p = hint.piece
+        let note = now.lines == 0 ? "No clear yet" : "Clears \(now.lines) line" + (now.lines == 1 ? "" : "s")
+        let shade = now.lines == 0 ? grey(0.65) : grey(1), later = Array(hint.steps.dropFirst().prefix(2))
+        let title = slots[min(2, now.piece.slot)] + " piece"
+        guard !later.isEmpty else {                          // last piece: more room for it
+            text(title, 76, CGRect(x: 565, y: 54, width: 585, height: 90), g)
+            piece(now.piece, CGRect(x: 722, y: 155, width: 270, height: 270), 64, g)
+            text(note, 52, CGRect(x: 565, y: 450, width: 585, height: 70), g, color: shade)
+            return
+        }
+        text(title, 66, CGRect(x: 565, y: 42, width: 560, height: 76), g)
+        piece(now.piece, CGRect(x: 580, y: 122, width: 220, height: 140), 44, g)
+        text(note, 42, CGRect(x: 810, y: 162, width: 310, height: 60), g, color: shade)
+        g.setFillColor(grey(0.3)); g.fill(CGRect(x: 580, y: 276, width: 550, height: 3))
+        // what comes after, small
+        let side: CGFloat = 200, gap: CGFloat = 60, total = side * CGFloat(later.count) + gap * CGFloat(later.count - 1)
+        for (i, step) in later.enumerated() {
+            let x = 855 - total / 2 + CGFloat(i) * (side + gap)
+            text("\(i + 2). " + slots[min(2, step.piece.slot)], 38, CGRect(x: x - 25, y: 284, width: side + 50, height: 48), g, color: grey(0.85))
+            board(hint, step, CGRect(x: x, y: 334, width: side, height: side), g, moving: true)
+        }
+    }
+
+    private static func board(_ hint: Hint, _ step: Hint.Step, _ area: CGRect, _ g: CGContext, moving: Bool) {
+        let s = area.width / 8, line = max(1, s / 30)
+        g.setFillColor(grey(0.04)); g.fill(area.insetBy(dx: -4, dy: -4))
+        for k in 0..<64 {
+            let r = CGRect(x: area.minX + CGFloat(k & 7) * s, y: area.minY + CGFloat(k >> 3) * s, width: s, height: s)
+            if hint.walls[k] {
+                g.setFillColor(cg([0.29, 0.17, 0.5])); g.fill(r)
+                g.setFillColor(cg([0.22, 0.12, 0.4]))
+                for f in 0..<3 { g.fill(CGRect(x: r.minX + CGFloat(f) * s / 3, y: r.minY, width: s / 9, height: s)) }
+            } else if let c = step.board[k] { block(r, c, g, dim: moving) }
+            else { g.setFillColor(grey(0.17)); g.fill(r.insetBy(dx: line, dy: line)) }
+        }
+        guard moving else { return }
+        let p = step.piece
         for r in 0..<p.h { for c in 0..<p.w {
             guard let col = p.cells[r * p.w + c] else { continue }
-            let box = CGRect(x: left + CGFloat(hint.x + c) * s, y: top + CGFloat(hint.y + r) * s, width: s, height: s)
+            let box = CGRect(x: area.minX + CGFloat(step.x + c) * s, y: area.minY + CGFloat(step.y + r) * s, width: s, height: s)
             block(box, col, g, dim: false)
-            g.setStrokeColor(grey(1)); g.setLineWidth(8); g.stroke(box.insetBy(dx: 6, dy: 6))
+            g.setStrokeColor(grey(1)); g.setLineWidth(s / 8); g.stroke(box.insetBy(dx: s / 11, dy: s / 11))
         } }
-        let mid = CGFloat(565 + 1150) / 2
-        text(["Left", "Middle", "Right"][min(2, p.slot)] + " piece", 76, CGRect(x: 565, y: 54, width: 585, height: 90), g)
-        let room: CGFloat = 270, size = min(64, room / CGFloat(max(p.w, p.h)))
-        let x0 = mid - CGFloat(p.w) * size / 2, y0 = 290 - CGFloat(p.h) * size / 2
+    }
+
+    private static func piece(_ p: Hint.Piece, _ area: CGRect, _ biggest: CGFloat, _ g: CGContext) {
+        guard p.w > 0, p.h > 0 else { return }
+        let size = min(biggest, area.width / CGFloat(p.w), area.height / CGFloat(p.h))
+        let x0 = area.midX - CGFloat(p.w) * size / 2, y0 = area.midY - CGFloat(p.h) * size / 2
         for r in 0..<p.h { for c in 0..<p.w {
             if let col = p.cells[r * p.w + c] {
                 block(CGRect(x: x0 + CGFloat(c) * size, y: y0 + CGFloat(r) * size, width: size, height: size), col, g, dim: false)
             }
         } }
-        let note = hint.lines == 0 ? "No clear yet" : "Clears \(hint.lines) line" + (hint.lines == 1 ? "" : "s")
-        text(note, 52, CGRect(x: 565, y: 450, width: 585, height: 70), g, color: hint.lines == 0 ? grey(0.65) : grey(1))
     }
 
     private static func block(_ r: CGRect, _ c: [CGFloat], _ g: CGContext, dim: Bool) {

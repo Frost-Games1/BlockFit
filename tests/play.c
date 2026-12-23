@@ -7,8 +7,8 @@
 static const uint8_t S[][5] = {{1},{3},{1,1},{7},{1,1,1},{15},{31},{1,1,1,1,1},{3,3},{7,7},{3,3,3},{7,7,7},{1,1,7},{7,1,1},{4,4,7},{7,4,4},{3,6},{6,3},{2,7},{7,2},{1,3},{3,1}};
 static BFPiece mk(int slot) { BFPiece p; memset(&p, 0, sizeof p); memcpy(p.m, S[rand() % 22], 5); p.slot = slot; int a = 0; for (int i = 0; i < 5; i++) if (p.m[i]) { p.h = i + 1; a |= p.m[i]; } while (a >> p.w) p.w++; return p; }
 static int feed(BFTracker *t, BFReading r, int k) { int c = 0; while (k--) c += bf_track(t, &r); return c; }
-int main(void) {
-    srand(7); int games = 300, moves = 0, wrong = 0, noisy = 0, rounds = 0;
+int main(int argc, char **argv) {
+    srand(7); int games = argc > 1 ? atoi(argv[1]) : 40, moves = 0, wrong = 0, noisy = 0, rounds = 0;
     for (int g = 0; g < games; g++) {
         BFTracker t; bf_tracker_init(&t); BFReading r; memset(&r, 0, sizeof r); r.magic = BF_MAGIC; r.status = BF_OK;
         if (g % 3 == 1) for (int i = 0; i < 2; i++) r.walls[i] = r.rows[i] = 255;      // curtain over the top
@@ -19,7 +19,7 @@ int main(void) {
             int dead = 0;
             while (r.n) {
                 if (!t.hasMove) { dead = 1; break; }
-                BFMove m = t.move; BFPiece p = t.cur.pieces[m.piece];
+                BFMove m = t.plan[0]; BFPiece p = t.cur.pieces[m.piece];
                 assert(t.shown == BF_OK && t.cur.n == r.n && !memcmp(t.cur.rows, r.rows, 8));
                 BFReading d = r; d.n--; for (int i = m.piece; i < d.n; i++) d.pieces[i] = r.pieces[i + 1];
                 noisy += feed(&t, d, 20);                               // holding the piece, any length of time

@@ -40,5 +40,6 @@ let butterfly: [UInt8] = [102, 36, 36, 60, 129, 129, 129, 231]
 save(hint(reading(butterfly, walls: none, [([6, 3], blue), ([7, 2], orange), ([7], blue)])), "window-three")
 save(hint(reading([0, 24, 24, 0, 47, 36, 191, 102], walls: [195, 195, 195, 195, 0, 0, 0, 0], [([7, 1], green), ([1, 1, 7], orange)])), "window-two")
 save(hint(reading(butterfly, walls: none, [([7], blue)])), "window-one")
-save(hint(reading([255, 127, 255, 127, 255, 254, 255, 254], walls: none, [([7, 7, 7], blue)])), "window-stuck")
+save(hint(reading([105, 240, 123, 230, 45, 32, 175, 6], walls: none, [([7, 1, 1], orange), ([15], [177, 64, 76]), ([31], green)])), "window-bars")
+save(hint(reading([255, 127, 255, 127, 255, 254, 255, 254], walls: none, [([7, 7, 7], blue), ([15], orange), ([1, 1, 7], green)])), "window-stuck")
 save(Hint(kind: .covered), "window-covered"); save(Hint(), "window-waiting"); save(Hint(kind: .noBoard), "window-looking")

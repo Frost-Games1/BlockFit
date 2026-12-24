@@ -16,6 +16,7 @@ struct Hint: Equatable {
     var kind: Kind = .waiting
     var walls = [Bool](repeating: false, count: 64)      // squares behind a curtain
     var steps = [Step()]                                 // the first one is the move to make now
+    var seen: [Piece] = []                               // the pieces it can see, shown when none fits
 
     init() {}
     init(kind: Kind) { self.kind = kind }
@@ -35,23 +36,30 @@ struct Hint: Equatable {
             if rows[k >> 3] >> UInt8(k & 7) & 1 == 1 { board[k] = color(rgb, k * 3) }
         }
         steps[0].board = board
-        guard kind == .move else { return }
         let pieces = [t.cur.pieces.0, t.cur.pieces.1, t.cur.pieces.2], plan = [t.plan.0, t.plan.1, t.plan.2]
+        seen = pieces.prefix(Int(t.cur.n)).map(Self.copy)
+        guard kind == .move else { return }
         steps = plan.prefix(Int(t.planned)).map { m in
-            let p = pieces[min(2, Int(m.piece))], bits = bytes(p.m), prgb = bytes(p.rgb)
             var s = Step()
             s.board = board
-            s.piece.w = Int(p.w); s.piece.h = Int(p.h); s.piece.slot = Int(p.slot)
+            s.piece = Self.copy(pieces[min(2, Int(m.piece))])
             s.x = Int(m.x); s.y = Int(m.y); s.lines = Int(m.lines)
             for r in 0..<s.piece.h { for c in 0..<s.piece.w {
-                let cell = bits[r] >> UInt8(c) & 1 == 1 ? color(prgb, (r * 5 + c) * 3) : nil
-                s.piece.cells.append(cell)
                 let k = (s.y + r) * 8 + s.x + c
-                if let cell, k < 64 { board[k] = cell }
+                if let cell = s.piece.cells[r * s.piece.w + c], k < 64 { board[k] = cell }
             } }
             for k in 0..<64 where !walls[k] && (m.rowsCleared >> UInt8(k >> 3) & 1 == 1 || m.colsCleared >> UInt8(k & 7) & 1 == 1) { board[k] = nil }
             return s
         }
+    }
+
+    private static func copy(_ p: BFPiece) -> Piece {
+        let bits = bytes(p.m), rgb = bytes(p.rgb)
+        var out = Piece(w: Int(p.w), h: Int(p.h), slot: Int(p.slot))
+        for r in 0..<out.h { for c in 0..<out.w {
+            out.cells.append(bits[r] >> UInt8(c) & 1 == 1 ? color(rgb, (r * 5 + c) * 3) : nil)
+        } }
+        return out
     }
 }
 
@@ -92,7 +100,9 @@ enum HintDrawing {
         // kept well inside the edges, because iPhone rounds the corners of the window
         board(hint, now, CGRect(x: 52, y: 50, width: 480, height: 480), g, moving: moving)
         guard moving else {
-            text("No piece fits", 64, CGRect(x: 565, y: 250, width: 585, height: 80), g)
+            text("No piece fits", 64, CGRect(x: 565, y: 120, width: 585, height: 80), g)
+            text("Pieces I can see:", 38, CGRect(x: 565, y: 230, width: 585, height: 50), g, color: grey(0.65))
+            for p in hint.seen { piece(p, CGRect(x: 575 + CGFloat(min(2, p.slot)) * 190, y: 310, width: 170, height: 170), 34, g) }
             return
         }
         let note = now.lines == 0 ? "No clear yet" : "Clears \(now.lines) line" + (now.lines == 1 ? "" : "s")

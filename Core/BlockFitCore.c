@@ -178,7 +178,7 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
     }
     gBB = gBg[0] * gBg[0] + gBg[1] * gBg[1] + gBg[2] * gBg[2]; if (gBB < 1) gBB = 1;
     uint8_t *skip = flag, *on = flag + H;
-    for (int y = sy; y < ey; y++) { int n = 0; for (int x = 0; x < W; x += 2) n += isPiecePx(&P, x, y); skip[y] = n > W / 2 * .45f; }
+    for (int y = sy; y < ey; y++) { int n = 0; for (int x = 0; x < W; x += 2) n += isPiecePx(&P, x, y); skip[y] = n > W / 2 * .85f; }   // a glow or border right across; three 5-long pieces reach .71
     // screen recordings are blurry, so a column or row only counts with a solid stretch of piece in it, not stray specks
     float cs = cw * .39f; int solid = (int)(cs * .5f); if (solid < 1) solid = 1;
     for (int x = 0; x < W; x++) for (int y = sy, run = 0; y < ey && !on[x]; y++) { run = !skip[y] && isPiecePx(&P, x, y) ? run + 1 : 0; if (run >= solid) on[x] = 1; }

@@ -193,9 +193,16 @@ void bf_read(const uint8_t *rgba, int W, int H, BFReading *out) {
         }
     }
     for (int i = 0; i < nc && out->n < 3; i++) {
-        int c0 = cl[i][0], c1 = cl[i][1], w = c1 - c0, ya = H, yb = 0;
+        int c0 = cl[i][0], c1 = cl[i][1], w = c1 - c0, ya = 0, yb = 0;
         if (w <= cw * .2f || w >= cs * 5.8f) continue;
-        for (int y = sy; y < ey; y++) if (!skip[y]) for (int x = c0, run = 0; x < c1; x++) { run = isPiecePx(&P, x, y) ? run + 1 : 0; if (run >= solid) { if (y < ya) ya = y; if (y > yb) yb = y; break; } }
+        // a piece is one solid band of rows: take the tallest one, so a thin line above or below can't stretch it
+        for (int y = sy, from = -1, last = -1; y <= ey; y++) {
+            int in = 0;
+            if (y < ey && !skip[y]) for (int x = c0, run = 0; x < c1 && !in; x++) { run = isPiecePx(&P, x, y) ? run + 1 : 0; in = run >= solid; }
+            if (in) { if (from < 0) from = y; last = y; }
+            else if (from >= 0 && (y == ey || y - last > cs * .2f)) { if (last - from > yb - ya) { ya = from; yb = last; } from = -1; }
+        }
+        if (yb <= ya) continue;
         int h = yb - ya + 1, kx = clampi(rnd(w / cs), 1, 5), ky = clampi(rnd(h / cs), 1, 5);
         BFPiece p; memset(&p, 0, sizeof p); int any = 0;
         int dd = (int)((float)w / kx * .2f); if (dd < 1) dd = 1;
